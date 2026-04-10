@@ -1,0 +1,597 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Metronome</title>
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+        body {
+            font-family:'Inter',-apple-system,sans-serif;
+            background:linear-gradient(135deg,#0a0e27 0%,#1a1f3a 50%,#0f172a 100%);
+            color:#f8fafc; height:100dvh; overflow:hidden; display:flex; flex-direction:column;
+        }
+        header {
+            flex-shrink:0; padding:8px 14px 6px;
+            border-bottom:1px solid rgba(124,58,237,.3); background:rgba(0,0,0,.3);
+            display:flex; align-items:baseline; gap:10px;
+        }
+        header h1 {
+            font-family:'Orbitron',monospace; font-size:clamp(13px,3.5vw,18px); font-weight:900;
+            background:linear-gradient(to right,#7c3aed,#06b6d4,#ec4899);
+            -webkit-background-clip:text; -webkit-text-fill-color:transparent; background-clip:text; white-space:nowrap;
+        }
+        header p { font-size:10px; color:#64748b; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+
+        main {
+            flex:1; display:flex; flex-direction:column; gap:0; min-height:0;
+            padding:8px 10px 6px; overflow:hidden;
+        }
+        .visualizer-wrap {
+            flex:1 1 0; min-height:0; display:flex; align-items:center; justify-content:center;
+        }
+        canvas { width:100%; height:100%; max-width:100%; aspect-ratio:1; display:block; }
+
+        .controls { flex-shrink:0; display:flex; flex-direction:column; gap:6px; padding-top:5px; }
+
+        /* BPM */
+        .bpm-row { display:flex; align-items:center; gap:8px; }
+        .bpm-label { font-size:11px; color:#94a3b8; white-space:nowrap; }
+        .bpm-num {
+            font-family:'Orbitron',monospace; font-size:22px; font-weight:900;
+            color:#06b6d4; min-width:52px; text-align:center;
+        }
+        input[type="range"] {
+            flex:1; height:6px; border-radius:3px;
+            background:linear-gradient(to right,#7c3aed,#06b6d4,#ec4899);
+            outline:none; -webkit-appearance:none; appearance:none;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance:none; width:20px; height:20px; border-radius:50%;
+            background:#06b6d4; cursor:pointer; box-shadow:0 0 8px rgba(6,182,212,.6);
+        }
+        input[type="range"]::-moz-range-thumb {
+            width:20px; height:20px; border-radius:50%;
+            background:#06b6d4; cursor:pointer; border:none;
+        }
+
+        /* 2カラムグリッド */
+        .two-col { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+
+        /* カード共通 */
+        .card {
+            border-radius:8px; padding:6px 8px;
+            display:flex; flex-direction:column; gap:4px;
+        }
+        .card.inner { background:rgba(124,58,237,.1); border:1px solid rgba(124,58,237,.3); }
+        .card.outer { background:rgba(236,72,153,.1); border:1px solid rgba(236,72,153,.3); }
+        .card.vol   { background:rgba(0,0,0,.2); border:1px solid rgba(255,255,255,.07); }
+
+        .card-title { font-size:9px; color:#94a3b8; display:flex; align-items:center; gap:4px; }
+        .dot { width:7px; height:7px; border-radius:50%; flex-shrink:0; }
+        .dot.inner { background:#7c3aed; }
+        .dot.outer { background:#ec4899; }
+
+        /* 拍子入力 */
+        .ts-inputs { display:flex; align-items:center; gap:3px; }
+        .ts-input {
+            width:34px; padding:3px 4px;
+            background:rgba(0,0,0,.3); border:1px solid rgba(124,58,237,.3);
+            border-radius:4px; color:#f8fafc;
+            font-family:'Orbitron',monospace; font-size:12px; font-weight:700; text-align:center;
+        }
+        .card.outer .ts-input { border-color:rgba(236,72,153,.3); }
+        .ts-sep { color:#7c3aed; font-weight:700; font-size:13px; }
+        .card.outer .ts-sep { color:#ec4899; }
+        .ts-dur { font-size:9px; color:#64748b; white-space:nowrap; }
+
+        /* 連符セクション */
+        .tuplet-row { display:flex; align-items:center; gap:4px; flex-wrap:wrap; }
+        .tuplet-lbl { font-size:9px; color:#94a3b8; white-space:nowrap; }
+        .tuplet-n-input {
+            width:30px; padding:2px 3px;
+            background:rgba(0,0,0,.3); border:1px solid rgba(124,58,237,.4);
+            border-radius:4px; color:#f8fafc;
+            font-family:'Orbitron',monospace; font-size:11px; font-weight:700; text-align:center;
+        }
+        .card.outer .tuplet-n-input { border-color:rgba(236,72,153,.4); }
+        .tuplet-dots { display:flex; gap:3px; flex-wrap:wrap; margin-top:3px; }
+        .tuplet-dot {
+            width:22px; height:22px; border-radius:50%;
+            border:1.5px solid rgba(124,58,237,.4);
+            background:rgba(0,0,0,.3); color:#64748b;
+            font-size:9px; font-weight:700; font-family:'Orbitron',monospace;
+            display:flex; align-items:center; justify-content:center;
+            cursor:pointer; transition:all .15s; user-select:none;
+        }
+        .tuplet-dot.on { background:#7c3aed; border-color:#a78bfa; color:#fff; }
+        .card.outer .tuplet-dot { border-color:rgba(236,72,153,.4); }
+        .card.outer .tuplet-dot.on { background:#ec4899; border-color:#f472b6; color:#fff; }
+
+        /* 音量 */
+        .vol-header { display:flex; align-items:center; justify-content:space-between; }
+        .vol-title { font-size:9px; }
+        .vol-title.inner { color:#a78bfa; }
+        .vol-title.outer { color:#ec4899; }
+        .vol-pct { font-family:'Orbitron',monospace; font-size:10px; font-weight:700; color:#06b6d4; }
+        .vol-slider-row { display:flex; align-items:center; gap:4px; }
+        .vol-icon { font-size:11px; line-height:1; }
+        .vol-slider-row input[type="range"] { flex:1; height:4px; }
+        .test-btn {
+            padding:4px 0; width:100%;
+            background:rgba(124,58,237,.15); border:1px solid rgba(124,58,237,.3);
+            border-radius:4px; color:#a78bfa; font-size:9px; cursor:pointer; font-family:'Inter',sans-serif;
+        }
+        .test-btn.outer {
+            background:rgba(236,72,153,.1); border-color:rgba(236,72,153,.3); color:#ec4899;
+        }
+
+        /* ボタン */
+        .btn-row { display:flex; gap:8px; }
+        .play-btn {
+            flex:1.5; padding:10px;
+            background:linear-gradient(135deg,#7c3aed,#a855f7);
+            border:none; border-radius:8px; color:white;
+            font-family:'Inter',sans-serif; font-size:14px; font-weight:600;
+            cursor:pointer; display:flex; align-items:center; justify-content:center;
+            gap:6px; transition:all .2s; min-height:44px;
+        }
+        .play-btn.playing { background:linear-gradient(135deg,#06b6d4,#0891b2); }
+        .reset-btn {
+            flex:1; padding:10px; background:transparent;
+            border:1px solid rgba(124,58,237,.5); border-radius:8px;
+            color:#a78bfa; font-family:'Inter',sans-serif; font-size:13px;
+            cursor:pointer; min-height:44px;
+        }
+
+        @media (min-width:600px) and (orientation:landscape) {
+            main { flex-direction:row; padding:10px 12px; gap:12px; }
+            .visualizer-wrap { flex:1 1 0; }
+            .controls { flex:0 0 280px; overflow-y:auto; justify-content:flex-start; padding-top:0; }
+        }
+        @media (min-width:900px) {
+            main { flex-direction:row; padding:14px 16px; gap:16px; }
+            .controls { flex:0 0 340px; }
+        }
+    </style>
+</head>
+<body>
+<header>
+    <h1>Metronome</h1>
+    <p>ポリリズム + 連符ビジュアライザー</p>
+</header>
+
+<main>
+    <div class="visualizer-wrap">
+        <canvas id="visualizer"></canvas>
+    </div>
+
+    <div class="controls">
+
+        <!-- BPM -->
+        <div class="bpm-row">
+            <span class="bpm-label">BPM</span>
+            <span class="bpm-num" id="bpmValue">120</span>
+            <input type="range" id="bpmSlider" min="40" max="200" value="120" step="1">
+        </div>
+
+        <!-- 拍子 + 連符 -->
+        <div class="two-col">
+
+            <!-- 内側 -->
+            <div class="card inner">
+                <div class="card-title"><span class="dot inner"></span>内側の円</div>
+                <div class="ts-inputs">
+                    <input type="number" id="innerBeats" class="ts-input" min="1" max="32" value="4">
+                    <span class="ts-sep">/</span>
+                    <input type="number" id="innerDivision" class="ts-input" min="1" max="32" value="4">
+                    <span class="ts-dur" id="innerDuration">2.00秒</span>
+                </div>
+                <div class="tuplet-row">
+                    <span class="tuplet-lbl">連符</span>
+                    <input type="number" id="innerTupletN" class="tuplet-n-input" min="1" max="12" value="1">
+                    <span class="tuplet-lbl">連</span>
+                </div>
+                <div class="tuplet-dots" id="innerTupletDots"></div>
+            </div>
+
+            <!-- 外側 -->
+            <div class="card outer">
+                <div class="card-title"><span class="dot outer"></span>外側の円</div>
+                <div class="ts-inputs">
+                    <input type="number" id="outerBeats" class="ts-input" min="1" max="32" value="13">
+                    <span class="ts-sep">/</span>
+                    <input type="number" id="outerDivision" class="ts-input" min="1" max="32" value="8">
+                    <span class="ts-dur" id="outerDuration">3.25秒</span>
+                </div>
+                <div class="tuplet-row">
+                    <span class="tuplet-lbl">連符</span>
+                    <input type="number" id="outerTupletN" class="tuplet-n-input" min="1" max="12" value="1">
+                    <span class="tuplet-lbl">連</span>
+                </div>
+                <div class="tuplet-dots" id="outerTupletDots"></div>
+            </div>
+        </div>
+
+        <!-- 音量 -->
+        <div class="two-col">
+            <div class="card vol">
+                <div class="vol-header">
+                    <span class="vol-title inner">内側</span>
+                    <span class="vol-pct" id="innerVolumeValue">50%</span>
+                </div>
+                <div class="vol-slider-row">
+                    <span class="vol-icon">🔇</span>
+                    <input type="range" id="innerVolume" min="0" max="100" value="50" step="1">
+                    <span class="vol-icon">🔊</span>
+                </div>
+                <button class="test-btn" id="testInner">テスト</button>
+            </div>
+            <div class="card vol">
+                <div class="vol-header">
+                    <span class="vol-title outer">外側</span>
+                    <span class="vol-pct" id="outerVolumeValue">50%</span>
+                </div>
+                <div class="vol-slider-row">
+                    <span class="vol-icon">🔇</span>
+                    <input type="range" id="outerVolume" min="0" max="100" value="50" step="1">
+                    <span class="vol-icon">🔊</span>
+                </div>
+                <button class="test-btn outer" id="testOuter">テスト</button>
+            </div>
+        </div>
+
+        <!-- ボタン -->
+        <div class="btn-row">
+            <button class="play-btn" id="playButton">
+                <span id="playIcon">▶</span>
+                <span id="playText">再生</span>
+            </button>
+            <button class="reset-btn" id="resetButton">↻ リセット</button>
+        </div>
+
+    </div>
+</main>
+
+<script>
+    const canvas = document.getElementById('visualizer');
+    const ctx = canvas.getContext('2d', { alpha: false }); // 不透明で高速化
+
+    // DOM参照をキャッシュ
+    const bpmSlider      = document.getElementById('bpmSlider');
+    const bpmValueEl     = document.getElementById('bpmValue');
+    const playButton     = document.getElementById('playButton');
+    const playIcon       = document.getElementById('playIcon');
+    const playText       = document.getElementById('playText');
+    const resetButton    = document.getElementById('resetButton');
+    const innerBeatsEl   = document.getElementById('innerBeats');
+    const innerDivEl     = document.getElementById('innerDivision');
+    const outerBeatsEl   = document.getElementById('outerBeats');
+    const outerDivEl     = document.getElementById('outerDivision');
+    const innerDurEl     = document.getElementById('innerDuration');
+    const outerDurEl     = document.getElementById('outerDuration');
+    const innerVolEl     = document.getElementById('innerVolume');
+    const outerVolEl     = document.getElementById('outerVolume');
+    const innerVolValEl  = document.getElementById('innerVolumeValue');
+    const outerVolValEl  = document.getElementById('outerVolumeValue');
+    const innerTupletNEl = document.getElementById('innerTupletN');
+    const outerTupletNEl = document.getElementById('outerTupletN');
+
+    // ── JS変数にすべての設定値をキャッシュ（animate内でDOM読まない）──
+    let bpm          = 120;
+    let innerBeatsV  = 4,  innerDivV  = 4;
+    let outerBeatsV  = 13, outerDivV  = 8;
+    let innerVolV    = 0.5, outerVolV = 0.5;
+    let innerTupletV = 1,  outerTupletV = 1;
+    let innerTupletOn = new Set([0]);
+    let outerTupletOn = new Set([0]);
+
+    let isPlaying = false, startTime = 0;
+    let audioContext = null;
+    let prevInnerSub = -1, prevOuterSub = -1;
+
+    // キャンバスサイズキャッシュ（getBoundingClientRectを毎フレーム呼ばない）
+    let cW = 0, cH = 0, cRadius = 0, cCX = 0, cCY = 0;
+    // グラデーションキャッシュ
+    let bgGrad = null;
+    // 時刻表示フォントサイズキャッシュ
+    let timeFontSize = 13, timeFontStr = '', timeLblFontStr = '';
+
+    // ── リサイズ（サイズ変化時だけ重い処理）──
+    function resizeCanvas() {
+        const dpr = window.devicePixelRatio || 1;
+        const rect = canvas.getBoundingClientRect();
+        if (rect.width < 1 || rect.height < 1) return;
+        canvas.width  = rect.width  * dpr;
+        canvas.height = rect.height * dpr;
+        ctx.scale(dpr, dpr);
+        cW = rect.width; cH = rect.height;
+        cCX = cW / 2; cCY = cH / 2;
+        cRadius = Math.min(cW, cH) / 2 - Math.min(cW, cH) * 0.07;
+        // グラデーションをここで一度だけ生成
+        bgGrad = ctx.createRadialGradient(cCX, cCY, 0, cCX, cCY, cRadius + 60);
+        bgGrad.addColorStop(0, 'rgba(124,58,237,.1)');
+        bgGrad.addColorStop(1, 'rgba(10,14,39,.8)');
+        timeFontSize = Math.max(11, Math.min(16, cW * 0.035));
+        timeFontStr  = `700 ${timeFontSize}px Orbitron,monospace`;
+        timeLblFontStr = `${Math.max(8, timeFontSize * 0.65)}px Inter,sans-serif`;
+    }
+    resizeCanvas();
+    // リサイズはdebounceで負荷軽減
+    let resizeTimer = null;
+    window.addEventListener('resize', () => {
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(resizeCanvas, 150);
+    });
+
+    // ── 連符ドット ──
+    function buildTupletDots(containerId, n, onSet, isOuter) {
+        const wrap = document.getElementById(containerId);
+        wrap.innerHTML = '';
+        if (n <= 1) return;
+        for (let i = 0; i < n; i++) {
+            const d = document.createElement('div');
+            d.className = 'tuplet-dot' + (onSet.has(i) ? ' on' : '');
+            d.textContent = i + 1;
+            d.addEventListener('click', () => {
+                if (onSet.has(i)) { if (onSet.size > 1) onSet.delete(i); }
+                else { onSet.add(i); }
+                d.classList.toggle('on', onSet.has(i));
+            });
+            wrap.appendChild(d);
+        }
+    }
+    function initTupletDots() {
+        innerTupletOn = new Set([0]); outerTupletOn = new Set([0]);
+        buildTupletDots('innerTupletDots', innerTupletV, innerTupletOn, false);
+        buildTupletDots('outerTupletDots', outerTupletV, outerTupletOn, true);
+    }
+    innerTupletNEl.addEventListener('change', () => {
+        innerTupletV = Math.max(1, Math.min(12, parseInt(innerTupletNEl.value) || 1));
+        innerTupletNEl.value = innerTupletV;
+        innerTupletOn = new Set([0]);
+        buildTupletDots('innerTupletDots', innerTupletV, innerTupletOn, false);
+    });
+    outerTupletNEl.addEventListener('change', () => {
+        outerTupletV = Math.max(1, Math.min(12, parseInt(outerTupletNEl.value) || 1));
+        outerTupletNEl.value = outerTupletV;
+        outerTupletOn = new Set([0]);
+        buildTupletDots('outerTupletDots', outerTupletV, outerTupletOn, true);
+    });
+    initTupletDots();
+
+    // ── BPM / 拍子（値をJSにキャッシュ）──
+    function updateDurations() {
+        innerDurEl.textContent = ((60/bpm)*(innerBeatsV/innerDivV)*4).toFixed(2) + '秒';
+        outerDurEl.textContent = ((60/bpm)*(outerBeatsV/outerDivV)*4).toFixed(2) + '秒';
+    }
+
+    // BPMスライダー: inputではなく変化が落ち着いたら反映（throttle）
+    let bpmThrottle = null;
+    bpmSlider.addEventListener('input', e => {
+        bpm = parseInt(e.target.value);
+        bpmValueEl.textContent = bpm;
+        clearTimeout(bpmThrottle);
+        bpmThrottle = setTimeout(updateDurations, 80);
+        if (isPlaying) { startTime = Date.now() - (startTime > 0 ? 0 : 0); prevInnerSub = -1; prevOuterSub = -1; }
+    });
+
+    innerBeatsEl.addEventListener('change', () => { innerBeatsV = Math.max(1, parseInt(innerBeatsEl.value)||1); updateDurations(); });
+    innerDivEl.addEventListener('change',   () => { innerDivV   = Math.max(1, parseInt(innerDivEl.value)||1);   updateDurations(); });
+    outerBeatsEl.addEventListener('change', () => { outerBeatsV = Math.max(1, parseInt(outerBeatsEl.value)||1); updateDurations(); });
+    outerDivEl.addEventListener('change',   () => { outerDivV   = Math.max(1, parseInt(outerDivEl.value)||1);   updateDurations(); });
+    updateDurations();
+
+    // ── 音量（値をJSにキャッシュ、DOMを触るだけ）──
+    innerVolEl.addEventListener('input', e => {
+        innerVolV = parseInt(e.target.value) / 100;
+        innerVolValEl.textContent = e.target.value + '%';
+    });
+    outerVolEl.addEventListener('input', e => {
+        outerVolV = parseInt(e.target.value) / 100;
+        outerVolValEl.textContent = e.target.value + '%';
+    });
+    document.getElementById('testInner').addEventListener('click', () => playClick(1000, 0.1, innerVolV, true));
+    document.getElementById('testOuter').addEventListener('click', () => playClick(800, 0.08, outerVolV, false));
+
+    // ── 再生 / リセット ──
+    function getAC() {
+        if (!audioContext) audioContext = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioContext.state === 'suspended') audioContext.resume();
+        return audioContext;
+    }
+    playButton.addEventListener('click', () => {
+        getAC();
+        isPlaying = !isPlaying;
+        if (isPlaying) {
+            startTime = Date.now(); prevInnerSub = -1; prevOuterSub = -1;
+            playIcon.textContent = '⏸'; playText.textContent = '停止';
+            playButton.classList.add('playing');
+        } else {
+            playIcon.textContent = '▶'; playText.textContent = '再生';
+            playButton.classList.remove('playing');
+        }
+    });
+    resetButton.addEventListener('click', () => {
+        isPlaying = false; startTime = 0; prevInnerSub = -1; prevOuterSub = -1;
+        playIcon.textContent = '▶'; playText.textContent = '再生';
+        playButton.classList.remove('playing');
+    });
+
+    // ── クリック音（AudioContextの使い回し）──
+    function playClick(freq, dur, vol, isAccent) {
+        const ac = getAC();
+        const now = ac.currentTime;
+        const osc  = ac.createOscillator();
+        const gain = ac.createGain();
+        osc.connect(gain); gain.connect(ac.destination);
+        osc.frequency.value = freq;
+        gain.gain.setValueAtTime(0.45 * vol, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+        osc.start(now); osc.stop(now + dur);
+    }
+
+    // ── 描画（DOM読み取りゼロ、キャッシュ値のみ使用）──
+    function draw(elapsed) {
+        const W = cW, H = cH, cx = cCX, cy = cCY, radius = cRadius;
+        if (W < 1) return;
+
+        ctx.fillStyle = '#0a0e27';
+        ctx.fillRect(0, 0, W, H);
+        ctx.fillStyle = bgGrad;
+        ctx.fillRect(0, 0, W, H);
+
+        const iDur = (60/bpm) * (innerBeatsV/innerDivV) * 4;
+        drawCircle(cx, cy, radius*0.58, elapsed, iDur, innerBeatsV,
+            '#7c3aed','#06b6d4', innerTupletV, innerTupletOn);
+
+        const oDur = (60/bpm) * (outerBeatsV/outerDivV) * 4;
+        drawCircle(cx, cy, radius, elapsed, oDur, outerBeatsV,
+            '#ec4899','#a78bfa', outerTupletV, outerTupletOn);
+
+        // 中央
+        ctx.fillStyle = 'rgba(124,58,237,.3)';
+        ctx.beginPath(); ctx.arc(cx,cy,12,0,Math.PI*2); ctx.fill();
+        ctx.strokeStyle = '#7c3aed'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(cx,cy,12,0,Math.PI*2); ctx.stroke();
+
+        // 経過時間（フォントは事前キャッシュ済み）
+        const mins = Math.floor(elapsed/60);
+        const secs = Math.floor(elapsed%60);
+        const ms   = Math.floor((elapsed%1)*10);
+        const timeStr = (mins>0?mins+':':'') + String(secs).padStart(2,'0') + '.' + ms;
+        const pad = 10;
+        ctx.font = timeFontStr;
+        ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
+        const tw = ctx.measureText(timeStr).width;
+        const ph = timeFontSize+8, pw = tw+18;
+        const px = W-pad, py = H-pad;
+        ctx.fillStyle = 'rgba(0,0,0,.45)';
+        ctx.beginPath(); ctx.roundRect(px-pw, py-ph, pw, ph, 6); ctx.fill();
+        ctx.fillStyle = isPlaying ? '#06b6d4' : '#64748b';
+        ctx.globalAlpha = isPlaying ? 1 : 0.6;
+        ctx.fillText(timeStr, px-9, py-4);
+        ctx.globalAlpha = 1;
+        ctx.font = timeLblFontStr;
+        ctx.fillStyle = '#64748b';
+        ctx.fillText('経過', px-pw+22, py-4);
+    }
+
+    function drawCircle(cx, cy, radius, elapsed, beatDur, beatCount, primary, secondary, tupletN, tupletOnSet) {
+        const beatAngle = ((elapsed % beatDur) / beatDur) * Math.PI*2 - Math.PI/2;
+        const fs = Math.max(9, Math.min(13, radius*0.13));
+        const beatFont = `bold ${fs}px Orbitron,monospace`;
+
+        ctx.strokeStyle = primary; ctx.lineWidth = 1.5; ctx.globalAlpha = 0.5;
+        ctx.beginPath(); ctx.arc(cx,cy,radius,0,Math.PI*2); ctx.stroke();
+        ctx.globalAlpha = 1;
+
+        const baseSize = Math.max(5, Math.min(10, radius*0.09));
+        const subR = radius * 1.18;
+
+        for (let i = 0; i < beatCount; i++) {
+            const ba = (i/beatCount)*Math.PI*2 - Math.PI/2;
+            const x  = cx + Math.cos(ba)*radius;
+            const y  = cy + Math.sin(ba)*radius;
+            let diff = Math.abs(beatAngle - ba);
+            if (diff > Math.PI) diff = Math.PI*2 - diff;
+            const br = Math.max(0.3, 1 - diff/(Math.PI/4));
+            const sz = baseSize + br*4;
+
+            ctx.fillStyle = primary; ctx.globalAlpha = br*0.8;
+            ctx.beginPath(); ctx.arc(x,y,sz,0,Math.PI*2); ctx.fill();
+            ctx.strokeStyle = secondary; ctx.lineWidth = 1.5; ctx.globalAlpha = br*0.4;
+            ctx.beginPath(); ctx.arc(x,y,sz+3,0,Math.PI*2); ctx.stroke();
+            ctx.globalAlpha = br*0.9;
+            ctx.fillStyle = '#f8fafc'; ctx.font = beatFont;
+            ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            ctx.fillText(String(i+1), x, y);
+            ctx.globalAlpha = 0.15;
+            ctx.strokeStyle = primary; ctx.lineWidth = 0.5;
+            ctx.beginPath(); ctx.moveTo(cx,cy); ctx.lineTo(x,y); ctx.stroke();
+            ctx.globalAlpha = 1;
+
+            if (tupletN > 1) {
+                const bsp = i / beatCount;
+                for (let s = 0; s < tupletN; s++) {
+                    const subPhase = bsp + (s / tupletN) / beatCount;
+                    const sa = subPhase * Math.PI*2 - Math.PI/2;
+                    const sx = cx + Math.cos(sa)*subR;
+                    const sy = cy + Math.sin(sa)*subR;
+                    const isOn = tupletOnSet.has(s);
+                    ctx.beginPath(); ctx.arc(sx, sy, isOn ? 5 : 3, 0, Math.PI*2);
+                    ctx.fillStyle = isOn ? secondary : 'rgba(255,255,255,.2)';
+                    ctx.globalAlpha = isOn ? 0.85 : 0.4;
+                    ctx.fill();
+                    if (isOn && tupletN <= 9) {
+                        ctx.globalAlpha = 0.9;
+                        ctx.fillStyle = '#fff';
+                        ctx.font = 'bold 7px Orbitron,monospace';
+                        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+                        ctx.fillText(String(s+1), sx, sy);
+                    }
+                    ctx.globalAlpha = 1;
+                }
+            }
+        }
+
+        // 針（グラデーションは針先固定で毎フレーム生成が必要、小さく抑える）
+        const nl = radius*0.85;
+        const nx = cx + Math.cos(beatAngle)*nl;
+        const ny = cy + Math.sin(beatAngle)*nl;
+        // グロー: RadialGradientの代わりに単純な半透明円で代替（負荷軽減）
+        ctx.fillStyle = 'rgba(6,182,212,.25)';
+        ctx.beginPath(); ctx.arc(nx,ny,18,0,Math.PI*2); ctx.fill();
+        ctx.strokeStyle = secondary; ctx.lineWidth = 3; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(cx,cy); ctx.lineTo(nx,ny); ctx.stroke();
+        ctx.fillStyle = '#06b6d4';
+        ctx.beginPath(); ctx.arc(nx,ny,6,0,Math.PI*2); ctx.fill();
+        ctx.strokeStyle = '#06b6d4'; ctx.lineWidth = 1.5; ctx.globalAlpha = 0.5;
+        ctx.beginPath(); ctx.arc(nx,ny,10,0,Math.PI*2); ctx.stroke();
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = 'rgba(6,182,212,.6)';
+        ctx.beginPath(); ctx.arc(cx,cy,5,0,Math.PI*2); ctx.fill();
+    }
+
+    // ── アニメーションループ（DOM読み取りゼロ）──
+    function animate() {
+        if (isPlaying) {
+            const elapsed = (Date.now() - startTime) / 1000;
+            draw(elapsed);
+
+            // 内側ビート検出（キャッシュ値使用）
+            const iDur    = (60/bpm) * (innerBeatsV/innerDivV) * 4;
+            const iSubDur = iDur / innerBeatsV / innerTupletV;
+            const iSubTotal = Math.floor(elapsed / iSubDur);
+            if (iSubTotal !== prevInnerSub) {
+                prevInnerSub = iSubTotal;
+                const iSub = iSubTotal % innerTupletV;
+                if (innerTupletOn.has(iSub)) {
+                    const accent = iSub === 0;
+                    playClick(accent?1000:800, accent?0.1:0.07, innerVolV*(accent?1:0.7), accent);
+                }
+            }
+
+            // 外側ビート検出（キャッシュ値使用）
+            const oDur    = (60/bpm) * (outerBeatsV/outerDivV) * 4;
+            const oSubDur = oDur / outerBeatsV / outerTupletV;
+            const oSubTotal = Math.floor(elapsed / oSubDur);
+            if (oSubTotal !== prevOuterSub) {
+                prevOuterSub = oSubTotal;
+                const oSub = oSubTotal % outerTupletV;
+                if (outerTupletOn.has(oSub)) {
+                    const accent = oSub === 0;
+                    playClick(accent?700:600, accent?0.1:0.07, outerVolV*(accent?1:0.7), accent);
+                }
+            }
+        } else {
+            draw(0);
+        }
+        requestAnimationFrame(animate);
+    }
+
+    animate();
+</script>
+</body>
+</html>
